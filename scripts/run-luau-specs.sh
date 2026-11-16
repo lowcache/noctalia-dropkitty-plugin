@@ -12,4 +12,5 @@ run() { # name files...
 }
 run widget  tests/prelude.luau widget.luau tests/widget_spec.luau
 run service tests/prelude.luau tests/service_fixture.luau service.luau tests/service_spec.luau
+run launcher tests/prelude.luau launcher.luau tests/launcher_spec.luau
 exit $rc

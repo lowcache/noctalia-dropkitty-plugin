@@ -10,11 +10,17 @@ __watch = {}
 __interval = nil
 __opened_settings = false
 __errors = {}
+__notes = {}
+__results = {}
 
 barWidget = {
   setGlyph = function(g) __glyph = g end,
   setGlyphColor = function(c) __color = c end,
   setTooltip = function(t) __tip = t end,
+}
+
+launcher = {
+  setResults = function(query, results) table.insert(__results, { query = query, results = results }) end,
 }
 
 noctalia = {
@@ -35,6 +41,7 @@ noctalia = {
   end,
   setUpdateInterval = function(ms) __interval = ms end,
   openSettings = function() __opened_settings = true end,
+  notify = function(title, body) table.insert(__notes, { title = title, body = body }) end,
   notifyError = function(title, body) table.insert(__errors, { title = title, body = body }) end,
   state = {
     get = function(k) return __state[k] end,
@@ -59,6 +66,9 @@ function finish()
   if failures > 0 then
     error(failures .. " failure(s)")
   end
+end
+function has(s, part)
+  return type(s) == "string" and string.find(s, part, 1, true) ~= nil
 end
 function argv_has(argv, item)
   for _, a in ipairs(argv) do

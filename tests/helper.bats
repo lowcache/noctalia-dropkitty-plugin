@@ -25,6 +25,18 @@ if [ "$1" = quick-access-terminal ]; then
     echo "$pid" >"$LOG.instance"
     : >"$base-$pid"
 fi
+# Remote control: launch prints the new window id; ls reports at_prompt once $PROMPT_AFTER
+# ls calls have passed; send-text logs what it would type (\r shown as ^).
+if [ "$1" = @ ]; then
+    case $4 in
+        launch) echo 7 ;;
+        ls)
+            n=$(( $(cat "$LOG.ls" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$LOG.ls"
+            p=false; (( n > ${PROMPT_AFTER:-0} )) && p=true
+            printf '[{"id":1,"tabs":[{"id":1,"windows":[{"id":1,"at_prompt":%s}]}]}]\n' "$p" ;;
+        send-text) echo "typed: $(tr '\r' '^')" >>"$LOG" ;;
+    esac
+fi
 EOF
     cat >"$FAKES/setsid" <<'EOF'
 #!/usr/bin/env bash
@@ -66,6 +78,8 @@ state() { sed -n "s/^$1=//p" "$XDG_RUNTIME_DIR/dropkitty/state"; }
     [ "$status" -eq 0 ]
     grep -q -- "--instance-group dropkitty" "$LOG"
     grep -q -- "-o focus_policy=on-demand" "$LOG"
+    run grep -q -- "hide_on_focus_loss=" "$LOG"
+    [ "$status" -eq 1 ]
     grep -q -- "-o kitty_override=watcher=$ROOT/bin/dropkitty-watcher.py" "$LOG"
     grep -q -- "-o edge=top -o lines=480px" "$LOG"
     [ "$(state visible)" = 1 ]
@@ -131,17 +145,88 @@ state() { sed -n "s/^$1=//p" "$XDG_RUNTIME_DIR/dropkitty/state"; }
     wait_log "all cmd-finished 3"
 }
 
-@test "focus loss hides only when kitty was launched with hide_on_focus_loss" {
+@test "finished command carries its duration and URI-encoded command line" {
     "$DK" show
-    "$DK" _settings hide_on_focus_loss=yes # not applied to the running kitty
+    "$DK" hide
+    "$DK" _event cmd 3 42 "make -j 8, now"
+    wait_log "all cmd-finished 3,42,make%20-j%208%2C%20now"
+}
+
+@test "finished command from an older watcher still reports" {
+    "$DK" show
+    "$DK" hide
+    "$DK" _event cmd x
+    wait_log "all cmd-finished 0,0,$"
+}
+
+@test "run opens a tab and types the command at its prompt" {
+    "$DK" show
+    run "$DK" run make test
+    [ "$status" -eq 0 ]
+    grep -q -- "launch --type=tab --tab-title make test" "$LOG"
+    grep -q -- "send-text --match id:7 --stdin" "$LOG"
+    grep -qx -- "typed: make test^" "$LOG"
+}
+
+@test "run on a stopped terminal uses its first window instead of a new tab" {
+    run "$DK" run htop
+    [ "$status" -eq 0 ]
+    grep -q -- "quick-access-terminal" "$LOG"
+    ! grep -q -- "launch --type=tab" "$LOG"
+    grep -q -- "send-text --match id:1 --stdin" "$LOG"
+    [ "$(state visible)" = 1 ]
+}
+
+@test "run shows a hidden terminal" {
+    "$DK" show
+    "$DK" hide
+    "$DK" run ls
+    [ "$(state visible)" = 1 ]
+    grep -q -- "resize-os-window --action=show" "$LOG"
+}
+
+@test "run waits for the shell prompt before typing" {
+    "$DK" show
+    PROMPT_AFTER=3 "$DK" run ls
+    [ "$(cat "$LOG.ls")" -ge 4 ]
+    grep -qx -- "typed: ls^" "$LOG"
+}
+
+@test "run refuses an empty or multi-line command" {
+    run "$DK" run
+    [ "$status" -eq 2 ]
+    run "$DK" run "$(printf 'ls\nrm -rf x')"
+    [ "$status" -eq 2 ]
+    ! grep -q "typed:" "$LOG"
+}
+
+@test "state written by 0.1.0 (no live percentages) falls back to settings" {
+    "$DK" show
+    sed -i '/^pct_/d' "$XDG_RUNTIME_DIR/dropkitty/state"
+    run "$DK" position
+    [ "$status" -eq 0 ]
+    grep -q -- "edge=bottom lines=480px" "$LOG"
+    "$DK" grow
+    grep -q -- "edge=bottom lines=540px" "$LOG"
+}
+
+@test "focus loss uses the current setting without restarting kitty" {
+    "$DK" show
+    pid=$(cat "$LOG.instance")
     "$DK" _event focus 0
     [ "$(state visible)" = 1 ]
-    "$DK" restart
-    "$DK" _settings hide_on_focus_loss=no # running kitty still hides on focus loss
+    "$DK" _settings hide_on_focus_loss=yes
     "$DK" _event focus 0
     [ "$(state visible)" = 0 ]
     "$DK" _event focus 1
     [ "$(state visible)" = 1 ]
+    "$DK" _settings hide_on_focus_loss=no
+    "$DK" _event focus 0
+    [ "$(state visible)" = 1 ]
+    [ "$(cat "$LOG.instance")" = "$pid" ]
+    [ "$(grep -c 'kitten quick-access-terminal' "$LOG")" -eq 1 ]
+    run grep -q -- "hide_on_focus_loss=" "$LOG"
+    [ "$status" -eq 1 ]
 }
 
 @test "stale sockets are discarded" {
@@ -212,4 +297,88 @@ state() { sed -n "s/^$1=//p" "$XDG_RUNTIME_DIR/dropkitty/state"; }
     [ "$status" -eq 0 ]
     kill -0 "$other" # restart must not kill a process that is not ours
     kill "$other"
+}
+
+@test "grow and shrink resize only the current orientation" {
+    "$DK" grow
+    [ "$(state pct_h)" = 45 ]
+    grep -q -- "edge=top lines=540px" "$LOG"
+    "$DK" shrink 10
+    [ "$(state pct_h)" = 35 ]
+    grep -q -- "edge=top lines=420px" "$LOG"
+    "$DK" portrait
+    "$DK" grow 10
+    [ "$(state pct_v)" = 60 ]
+    [ "$(state pct_h)" = 35 ]
+    grep -q -- "edge=right columns=1152px" "$LOG"
+    "$DK" shrink
+    [ "$(state pct_v)" = 55 ]
+    grep -q -- "edge=right columns=1056px" "$LOG"
+}
+
+@test "grow and shrink clamp percentages to 100 and 10" {
+    "$DK" grow 90
+    [ "$(state pct_h)" = 100 ]
+    grep -q -- "edge=top lines=1200px" "$LOG"
+    "$DK" shrink 90
+    "$DK" shrink
+    [ "$(state pct_h)" = 10 ]
+    grep -q -- "edge=top lines=120px" "$LOG"
+    "$DK" portrait
+    "$DK" grow 90
+    [ "$(state pct_v)" = 100 ]
+    grep -q -- "edge=right columns=1920px" "$LOG"
+    "$DK" shrink 90
+    "$DK" shrink
+    [ "$(state pct_v)" = 10 ]
+    grep -q -- "edge=right columns=192px" "$LOG"
+}
+
+@test "grow resets full size to normal and shows a hidden terminal" {
+    "$DK" full
+    "$DK" hide
+    "$DK" grow
+    [ "$(state size)" = normal ]
+    [ "$(state visible)" = 1 ]
+    grep -q -- "edge=top lines=540px" "$LOG"
+}
+
+@test "grow and shrink reject invalid percentages before launching" {
+    for cmd in grow shrink; do
+        for pct in 0 91 -1 1.5 abc '' 999999999999999999999999; do
+            run "$DK" "$cmd" "$pct"
+            [ "$status" -eq 2 ]
+            [[ "$output" == *"usage: dropkitty"* ]]
+        done
+        run "$DK" "$cmd" 5 extra
+        [ "$status" -eq 2 ]
+    done
+    [ ! -s "$LOG" ]
+}
+
+@test "percentage settings changes re-seed live geometry" {
+    "$DK" grow
+    "$DK" _settings opacity=0.5
+    [ "$(state pct_h)" = 45 ]
+    "$DK" _settings opacity=0.5 normal_height=60
+    [ "$(state pct_h)" = 60 ]
+    grep -q -- "edge=top lines=720px" "$LOG"
+    "$DK" portrait
+    "$DK" shrink
+    "$DK" _settings opacity=0.5 normal_height=60 normal_width=70
+    [ "$(state pct_v)" = 70 ]
+}
+
+@test "kitty restart re-seeds live percentages" {
+    "$DK" grow
+    "$DK" restart
+    [ "$(state pct_h)" = 40 ]
+    [ "$(state pct_v)" = 50 ]
+}
+
+@test "usage lists the run and resize commands" {
+    run "$DK" help
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"run CMD..."* ]]
+    [[ "$output" == *"grow [PCT] | shrink [PCT]"* ]]
 }

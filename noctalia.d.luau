@@ -59,7 +59,7 @@ declare desktopWidget: {
 }
 
 declare launcher: {
-	setResults: (table) -> (),
+	setResults: (string, table) -> (),
 	show: (any?) -> (),
 	launch: (any?) -> (),
 	ask: (any?) -> (),
