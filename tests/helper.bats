@@ -9,7 +9,7 @@ setup() {
     : >"$LOG"
     FAKES="$BATS_TEST_TMPDIR/fakes"; mkdir -p "$FAKES"
     export PATH="$FAKES:$PATH"
-    unset NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK MANGO_INSTANCE_SIGNATURE
+    unset NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK MANGO_INSTANCE_SIGNATURE UMBRIEL_SOCKET
     export NIRI_SOCKET=fake
     OUT_W=1920 OUT_H=1200; export OUT_W OUT_H
 
@@ -63,6 +63,11 @@ EOF
 #!/usr/bin/env bash
 [ "$*" = "get all-monitors" ] || exit 1
 printf '{"monitors":[{"name":"DP-1","active":false,"width":1,"height":1},{"name":"DP-2","active":true,"width":1440,"height":900}]}\n'
+EOF
+    cat >"$FAKES/umbriel" <<'EOF'
+#!/usr/bin/env bash
+[ "$*" = "outputs --json" ] || exit 1
+printf '[{"name":"DP-1","focused":false,"logical_size":{"width":1,"height":1}},{"name":"DP-2","focused":true,"logical_size":{"width":1600,"height":1000}}]\n'
 EOF
     chmod +x "$FAKES"/*
     DK="$ROOT/bin/dropkitty"
@@ -284,11 +289,17 @@ state() { sed -n "s/^$1=//p" "$XDG_RUNTIME_DIR/dropkitty/state"; }
     grep -q -- "-o lines=360px" "$LOG"
 }
 
+@test "umbriel output size comes from the focused output" {
+    unset NIRI_SOCKET; export UMBRIEL_SOCKET=x
+    "$DK" show
+    grep -q -- "-o lines=400px" "$LOG"
+}
+
 @test "unsupported compositor fails loudly" {
-    unset NIRI_SOCKET MANGO_INSTANCE_SIGNATURE
+    unset NIRI_SOCKET
     run "$DK" show
     [ "$status" -eq 2 ]
-    [[ "$output" == *"unsupported compositor"* ]]
+    [[ "$output" == *"unsupported compositor (need niri, Hyprland, sway, Mango or Umbriel)"* ]]
 }
 
 @test "hide and status are safe when nothing is running" {

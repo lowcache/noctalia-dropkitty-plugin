@@ -51,3 +51,9 @@ service.luau ─► noctalia.state["dropkitty"] ─► widget.luau
 - **The service decides whether to notify** (`notify_after`, read when the event arrives, so it is live). Non-zero exits use `notifyError`. The service also publishes `cmd` and a formatted `duration` for the widget tooltip, so the formatting has one home.
 - **`run` types at a prompt instead of exec'ing the command.** A command run as the tab's program would bypass aliases and history and never report through shell integration, so it would never badge or notify. The helper opens a tab (`kitten @ launch --type=tab`, which prints the window id), polls `kitten @ ls` for `at_prompt` for up to 3 s, then sends the line with `send-text --stdin` (sent as is, not escape-parsed). A cold start reuses the first window instead of leaving an empty tab. Multi-line input is refused.
 - **Launcher provider `run` (`/dk`)** only calls the helper, so a launcher-started command and a keybind-started one take the same path.
+
+## 0.2.1: Mango and Umbriel (2026-11-23)
+
+- Each compositor still answers one question: the focused output's logical size. Mango: `mmsg get all-monitors`, the monitor with `active` (its selected monitor, where an output-less layer surface opens). Umbriel: `umbriel outputs --json`, the output with `focused`, `logical_size`. Both report layout coordinates, so no scale or transform maths.
+- Mango support started as a contribution by tjswysqh-afk (closed PR #1); its `focusing-client` then `cursorpos` lookup was replaced because it fails on an empty tag and the cursor can sit on another monitor.
+- Requested in noctalia-dev/community-plugins#1501 (Umbriel). Bats only; not run live.
