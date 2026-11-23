@@ -61,12 +61,8 @@ printf '[{"focused":true,"rect":{"width":1280,"height":800}}]\n'
 EOF
     cat >"$FAKES/mmsg" <<'EOF'
 #!/usr/bin/env bash
-case "$1 $2" in
-    "get focusing-client") printf '{"monitor":"DP-2"}\n' ;;
-    "get cursorpos") printf '{"monitor":"HDMI-A-1"}\n' ;;
-    "get monitor") printf '{"name":"%s","width":1440,"height":900}\n' "$3" ;;
-    *) exit 1 ;;
-esac
+[ "$*" = "get all-monitors" ] || exit 1
+printf '{"monitors":[{"name":"DP-1","active":false,"width":1,"height":1},{"name":"DP-2","active":true,"width":1440,"height":900}]}\n'
 EOF
     chmod +x "$FAKES"/*
     DK="$ROOT/bin/dropkitty"
@@ -282,7 +278,7 @@ state() { sed -n "s/^$1=//p" "$XDG_RUNTIME_DIR/dropkitty/state"; }
     grep -q -- "-o lines=320px" "$LOG"
 }
 
-@test "mango output size comes from the focused client monitor" {
+@test "mango output size comes from the active monitor" {
     unset NIRI_SOCKET; export MANGO_INSTANCE_SIGNATURE=x
     "$DK" show
     grep -q -- "-o lines=360px" "$LOG"
