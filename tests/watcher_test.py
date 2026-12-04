@@ -51,8 +51,8 @@ expect("other window keeps its start", sent.pop(), ["cmd", "0", "30", "sleep 30"
 startstop(3, False, 50.0, "", 1)
 expect("end without a start reports zero seconds", sent.pop(), ["cmd", "1", "0", ""])
 
-with tempfile.TemporaryDirectory() as runtime, patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}):
-    settings = Path(runtime) / "dropkitty" / "settings"
+with tempfile.TemporaryDirectory() as state_home, patch.dict(os.environ, {"XDG_STATE_HOME": state_home}):
+    settings = Path(state_home) / "dropkitty" / "settings"
     settings.parent.mkdir()
     calls = []
     boss = types.SimpleNamespace(call_remote_control=lambda window, args: calls.append((window, args)))

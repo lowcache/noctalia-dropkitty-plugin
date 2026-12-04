@@ -5,6 +5,7 @@ setup() {
     ROOT=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
     export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
     mkdir -p "$XDG_RUNTIME_DIR"
+    export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
     LOG="$BATS_TEST_TMPDIR/log"; export LOG
     : >"$LOG"
     FAKES="$BATS_TEST_TMPDIR/fakes"; mkdir -p "$FAKES"
@@ -129,7 +130,7 @@ state() { sed -n "s/^$1=//p" "$XDG_RUNTIME_DIR/dropkitty/state"; }
 
 @test "_settings drops unknown keys and invalid values fall back to defaults" {
     "$DK" _settings orientation=sideways normal_height=500 evil=1
-    ! grep -q evil "$XDG_RUNTIME_DIR/dropkitty/settings"
+    ! grep -q evil "$XDG_STATE_HOME/dropkitty/settings"
     "$DK" show
     grep -q -- "-o edge=top -o lines=480px" "$LOG"
 }
@@ -143,6 +144,20 @@ state() { sed -n "s/^$1=//p" "$XDG_RUNTIME_DIR/dropkitty/state"; }
     [ "$(state orient)" = portrait ]
     [ "$(state pos_v)" = left ]
     [ "$(state pos_h)" = top ]
+}
+
+@test "settings survive a fresh runtime dir, as after a reboot" {
+    "$DK" _settings normal_height=70
+    rm -rf "$XDG_RUNTIME_DIR/dropkitty"
+    "$DK" show
+    grep -q -- "-o lines=840px" "$LOG"
+}
+
+@test "settings default to ~/.local/state without XDG_STATE_HOME" {
+    unset XDG_STATE_HOME
+    export HOME="$BATS_TEST_TMPDIR/home"
+    "$DK" _settings normal_height=70
+    grep -qx normal_height=70 "$HOME/.local/state/dropkitty/settings"
 }
 
 @test "finished command badges only while hidden" {
